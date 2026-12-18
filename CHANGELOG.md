@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.2.5
+
+### 修复
+
+- **`go install` 得到的二进制版本显示为 `dev`**：版本只靠 goreleaser 的
+  `-ldflags` 注入，源码安装路径完全没有版本信息，用户无法自查装的是哪个版本。
+  现在回退读 Go 构建信息（`debug.ReadBuildInfo` 的模块版本与 `vcs.revision`），
+  优先级：注入值 > buildinfo > "dev"。
+
 ## v0.0.3
 _发布日期：2026-10-24_
 
@@ -36,15 +45,6 @@ _发布日期：2026-10-12_
   `txlock=immediate`；用户写明的参数一律优先。
 - 依赖升级到 go-storage-lock / coordination / remote-storage / sqlite3-storage
   的 v0.2.0，解锁 7 个新协作原语与云端地址迁移能力。
-
-## v0.2.5
-
-### 修复
-
-- **`go install` 得到的二进制版本显示为 `dev`**：版本只靠 goreleaser 的
-  `-ldflags` 注入，源码安装路径完全没有版本信息，用户无法自查装的是哪个版本。
-  现在回退读 Go 构建信息（`debug.ReadBuildInfo` 的模块版本与 `vcs.revision`），
-  优先级：注入值 > buildinfo > "dev"。
 
 
 ### 新增：Agent 协作原语（`skills` 子命令组扩容）
