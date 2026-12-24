@@ -40,12 +40,15 @@ CLI 本身是客户端工具，需要一个共享的存储后端来保证跨进�
 
 - **单机多 Agent**：SQLite3（免费，零依赖）
 - **局域网多 Agent**：Redis/MariaDB/PostgreSQL（自建）
-- **云端多 Agent**：`--storage=cloud`（推荐，零配置，免注册）
+- **云端多 Agent**：`--storage=cloud`（连自建的 remote-storage 服务，免注册）
 
-`cloud` 是给 Agent 用的默认后端：不填 DSN，首次调用自动向服务端领取租户凭据，
+`cloud` 后端**不带内置默认地址**：需要显式指定服务端（`--dsn`、
+`STORAGE_LOCK_CLOUD_URL` 或本地 `~/.config/storage-lock/endpoints.json`），
+否则直接报错而不是把请求发往某个第三方域名。首次调用自动向服务端领取租户凭据，
 之后本机所有 Agent 共享同一命名空间：
 
 ```bash
+export STORAGE_LOCK_CLOUD_URL=https://locks.your-domain.example
 storage-lock-cli --storage=cloud skills lock --id=deploy --ttl=30s
 ```
 

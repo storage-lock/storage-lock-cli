@@ -28,11 +28,12 @@ const (
 	// DefaultCloudURLEnv 是覆盖默认云端地址的环境变量。
 	DefaultCloudURLEnv = "STORAGE_LOCK_CLOUD_URL"
 
-	// DefaultCloudURL 是内置的默认云端地址。
+	// DefaultCloudURL 是内置的默认云端地址，刻意留空。
 	//
-	// 它只是"现在的最佳答案"，不是凭据的一部分：
-	// 客户端凭据按身份命名，地址换了不会导致换租户。
-	DefaultCloudURL = "https://locks.zhaixingren.cn"
+	// 本项目不自带公共托管服务：地址只会来自用户显式指定（--dsn /
+	// STORAGE_LOCK_CLOUD_URL）、本地地址文件（endpoints.json）或验签通过的
+	// 发现文档。留空时未配置会直接报错，而不是把请求悄悄打到某个第三方域名。
+	DefaultCloudURL = ""
 
 	// CloudStorageName 是零配置云端后端在 --storage 里的名字。
 	CloudStorageName = "cloud"
@@ -54,8 +55,8 @@ func init() {
 		// TenantMode：不带 secret 时自动领取并落盘。
 		// Secret 留空 —— 若本地已有缓存，客户端直接复用，不会重复领取。
 		//
-		// 地址全挂时再走签名的发现文档：内置默认地址是编译进二进制的常量，
-		// 服务端迁机房后必然过时，不能让每个 Agent 自己改 --dsn 才能用。
+		// 本地地址文件里登记的地址优先；只有全部地址都连不上时才拉验签的
+		// 发现文档。内置默认地址留空，所以这里不存在"悄悄打到第三方服务"的路径。
 		return remote_client.New(ctx, remote_client.Config{
 			BaseURL: base,
 			// 用户显式给了地址（--dsn 或 STORAGE_LOCK_CLOUD_URL）时不做地址发现：

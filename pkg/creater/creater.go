@@ -42,35 +42,23 @@ func init() {
 	// 每台机器生成一次，确保同一台机器的所有 CLI 使用相同的租户 ID
 	tenantID := getTenantID()
 
-	// 默认公开 Firebase 项目（零配置，无需用户自己创建）
-	// 注意：这是一个公开项目，任何人都能读写，仅适合开发测试
-	const defaultFirebaseURL = "https://storage-lock-public.firebaseio.com"
-
-	// firebase 存储适合云端多 Agent 协作，免费额度大，无需配置
-	register("firebase-storage", func(ctx context.Context, dsn string) (storage.Storage, error) {
-		// 如果用户没有提供 DSN，使用默认公开项目
-		databaseURL := dsn
+	// firebase 没有内置默认地址：不自带任何公共托管的第三方端点。
+	// 未提供 DSN 时报错而不是悄悄把请求发到某个公开项目。
+	// 这个后端本身也不声明 CAS，只能用于演示与读写记录，不能当锁后端。
+	firebaseCreate := func(ctx context.Context, dsn string) (storage.Storage, error) {
+		databaseURL := strings.TrimSpace(dsn)
 		if databaseURL == "" {
-			databaseURL = defaultFirebaseURL
+			return nil, fmt.Errorf(
+				"firebase storage needs a database URL: pass --dsn=https://<project-id>.firebaseio.com")
 		}
 		options := &firebase_storage.FirebaseStorageOptions{
 			DatabaseURL: databaseURL,
 			TenantID:    tenantID,
 		}
 		return firebase_storage.NewFirebaseStorage(ctx, options)
-	})
-	register("firebase", func(ctx context.Context, dsn string) (storage.Storage, error) {
-		// 如果用户没有提供 DSN，使用默认公开项目
-		databaseURL := dsn
-		if databaseURL == "" {
-			databaseURL = defaultFirebaseURL
-		}
-		options := &firebase_storage.FirebaseStorageOptions{
-			DatabaseURL: databaseURL,
-			TenantID:    tenantID,
-		}
-		return firebase_storage.NewFirebaseStorage(ctx, options)
-	})
+	}
+	register("firebase-storage", firebaseCreate)
+	register("firebase", firebaseCreate)
 	// memory 存储适合单机多进程测试，无需外部依赖
 	register(memory_storage.NewMemoryStorage().GetName(), func(ctx context.Context, dsn string) (storage.Storage, error) {
 		return memory_storage.NewMemoryStorage(), nil

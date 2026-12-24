@@ -251,14 +251,15 @@ docker run -d -p 6379:6379 --name redis redis:latest
 
 如果你的 Agent 需要跨不同网络环境协作（例如云端 CI/CD、远程服务器、多地域），建议使用云端存储后端。
 
-### 推荐方案：`--storage=cloud`（零配置，免注册）
+### 推荐方案：`--storage=cloud`（自建服务，免注册）
 
 `cloud` 连的是本生态自建的 remote-storage 服务，比 Firebase 更适合锁：
 服务端对每次写做真正的原子 CAS，并给出**统一的服务端时钟**（租约过期判断
 不能各机器各算各的）。
 
 ```bash
-# 不填 DSN 即可（内置公共地址），首次调用自动领取租户凭据
+# 必须给出服务端地址（本项目不自带公共托管服务）
+export STORAGE_LOCK_CLOUD_URL=https://locks.your-domain.example
 storage-lock-cli --storage=cloud skills lock --id=my-lock --ttl=30s
 
 # 自建服务端或临时指定别的地址
@@ -281,55 +282,20 @@ storage-lock-cli --storage=cloud --dsn=https://locks.example.com skills lock --i
 而客户端不会报错——这比直接失败危险得多。单机演示可以用，
 用于真实互斥请选 `cloud` / redis / mariadb 这类满足 CAS 的后端。
 
-**为什么推荐 Firebase**：
-- ✅ 免费额度：100K 连接/天，1GB 存储
-- ✅ CLI 内置默认公开项目，用户无需任何配置
-- ✅ 实时数据库，支持实时监听
-- ✅ 多租户隔离（自动生成租户 ID）
+**使用方法**（只能用于演示，不能用于真实互斥）：
 
-**使用方法**：
 ```bash
-# 零配置，直接使用默认公开项目
-storage-lock-cli --storage=firebase skills lock --id=my-lock --ttl=30s
-
-# 使用自己的 Firebase 项目（可选）
 storage-lock-cli --storage=firebase --dsn="https://your-project-id.firebaseio.com" skills lock --id=my-lock --ttl=30s
 ```
 
-**多租户隔离**：
-- CLI 自动生成租户 ID（持久化到 `~/.storage-lock-tenant-id`）
-- 所有锁 ID 自动加上租户前缀：`{tenant-id}:lock-id`
-- 确保不同用户的锁互不干扰
-
-**管理员：创建公开 Firebase 项目**
-
-需要维护者创建一个公开的 Firebase 项目：
-
-1. 访问 https://console.firebase.google.com/
-2. 创建新项目 `storage-lock-public`
-3. 启用 Realtime Database
-4. 配置公开规则：
-   ```json
-   {
-     "rules": {
-       ".read": true,
-       ".write": true
-     }
-   }
-   ```
-5. 获取数据库 URL（格式：`https://storage-lock-public.firebaseio.com`）
-6. 更新 CLI 代码中的 `defaultFirebaseURL` 常量
-
-**安全说明**：
-- ⚠️ 默认公开项目任何人都能读写（数据隔离仅靠租户 ID）
-- ⚠️ 适合开发和测试，不适合生产环境
-- ⚠️ 生产环境建议使用自己的 Firebase 项目并配置 Authentication
+**安全说明**：独立的公开 Firebase 项目意味着任何人都能读写，数据隔离只靠租户 ID 前缀，
+不适合生产环境。本生态不再内置公开测试项目，也不再推荐把它当锁后端。
 
 ### 其他云端存储对比
 
 | 云存储 | 提供商 | 免费额度 | 免费试用 | 延迟 | 配置难度 | 适合场景 |
 | --- | --- | --- | --- | --- | --- | --- |
-| **Firebase Realtime DB** | Google | 100K 连接/天 | 有 | 中等 | ⭐ | 跨地域 Agent 协作（推荐） |
+| **Firebase Realtime DB** | Google | 100K 连接/天 | 有 | 中等 | ⭐ | 仅演示（无 CAS，不能做锁） |
 | **Upstash Redis** | Upstash | 10K 命令/天 | 有 | 低（全球边缘） | ⭐⭐ | 跨地域 Agent 协作 |
 | **Redis Cloud** | Redis Labs | 30MB 存储 | 有 | 中等 | ⭐⭐ | 标准云端 Redis |
 | **Cloud SQL (PostgreSQL)** | Google Cloud | 无 | 90 天 | 中等 | 关系型数据库 |

@@ -14,6 +14,15 @@
   另加 `waiter_count` 保留原来的个数口径。此前只有个数，Agent 判断"还轮不轮得到我、
   前面的队要等多久"时只能猜。旧记录没有 `until` 时该字段留空，不伪造成"现在"。
 
+### 变更
+
+- **`--storage=cloud` 不再内置默认地址**：本项目不自带公共托管服务。服务端地址
+  只会来自 `--dsn`、`STORAGE_LOCK_CLOUD_URL`、本地 `endpoints.json` 或验签通过的
+  发现文档；都没有时直接报 `cloud storage needs a server URL`，不会把请求发往
+  任何第三方域名。地址可迁移机制（身份绑凭据 + 签名发现文档 + 308 跟随）不变。
+- **`--storage=firebase` 同样去掉内置默认公开项目**：未给 `--dsn` 时报错。
+  该后端本身不声明 CAS，只能用于演示与读写记录，不能当锁后端。
+
 ### 修复
 
 - **`skills observe --stale` 把已释放墓碑误计成僵尸**：此前 `stale` 统计的是
