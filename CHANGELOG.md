@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+### 新增
+
+- **`skills sweep`**：清理陈旧锁记录。默认只删已释放且超过保留期的墓碑
+  （`--retention`，默认 30 天），**绝不碰仍在持有中的记录**，哪怕租约早已过期。
+  `--stale 1h` 是运维手动动作，额外清理"持有者崩溃后再没释放"的僵尸记录；
+  `--dry-run` 只预览不删除。输出 `swept/eligible/skipped_held/failed/truncated/stale/ids`。
+  清理依赖 `go-storage-lock` 的 `Sweep` / `SweepStale`，各服务端共用同一口径。
+
+### 修复
+
+- **`skills observe --stale` 把已释放墓碑误计成僵尸**：此前 `stale` 统计的是
+  "未持有且租约过期很久"，把 `lock_count=0` 的正常墓碑也算进去了，运维会
+  以为有大量僵尸记录。现在只统计 `lock_count>0`（仍标记为持有）且租约过期
+  超过窗口的记录。
+
 ## v0.2.5
 
 ### 修复

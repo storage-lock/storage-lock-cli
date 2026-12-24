@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -235,5 +236,50 @@ func TestOwnerOrDefault(t *testing.T) {
 func TestLockMode(t *testing.T) {
 	if lockMode(true) != "read" || lockMode(false) != "write" {
 		t.Fatal("mode 字符串必须稳定为 read/write")
+	}
+}
+
+// TestSweepSummary 验证 sweep 的摘要口径：dry-run 用将来时，被跳过的持有记录要明说。
+func TestSweepSummary(t *testing.T) {
+	cases := []struct {
+		name   string
+		res    storage_lock.SweepResult
+		dryRun bool
+		want   string
+	}{
+		{
+			name: "plain delete",
+			res:  storage_lock.SweepResult{Swept: 3},
+			want: "3 record(s) deleted",
+		},
+		{
+			name:   "dry run",
+			res:    storage_lock.SweepResult{Eligible: 2},
+			dryRun: true,
+			want:   "0 record(s) would delete (2 eligible, preview only)",
+		},
+		{
+			name: "held skipped and race",
+			res:  storage_lock.SweepResult{Swept: 1, SkippedHeld: 2, Failed: 1},
+			want: "1 record(s) deleted; 2 still held, kept; 1 lost a race (retried next run)",
+		},
+		{
+			name: "stale counted",
+			res:  storage_lock.SweepResult{Swept: 1, Stale: 1},
+			want: "1 record(s) deleted; 1 zombie(s) matched",
+		},
+	}
+	for _, c := range cases {
+		if got := sweepSummary(c.res, c.dryRun); got != c.want {
+			t.Errorf("%s: sweepSummary = %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+// TestErrBadStaleWindow 验证非法 --stale 给出可读错误而不是静默当成 0。
+func TestErrBadStaleWindow(t *testing.T) {
+	err := errBadStaleWindow("0s")
+	if err == nil || !strings.Contains(err.Error(), "--stale") {
+		t.Fatalf("want an error naming --stale, got %v", err)
 	}
 }

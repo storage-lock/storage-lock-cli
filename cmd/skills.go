@@ -91,6 +91,16 @@ type skillResult struct {
 	// 让只读 Agent 知道现在不该再做长任务，否则会阻塞写者。
 	WriteIntentOwner string `json:"write_intent_owner,omitempty"`
 	WriteIntentAge   string `json:"write_intent_age,omitempty"`
+
+	// sweep 的清理结果。Eligible 含因批次上限未删的；Failed 是版本竞争，
+	// 不是故障，下一轮会再判断；IDs 是实际删除（或 dry-run 时"将要删除"）的锁。
+	Swept       int      `json:"swept,omitempty"`
+	Eligible    int      `json:"eligible,omitempty"`
+	SkippedHeld int      `json:"skipped_held,omitempty"`
+	Failed      int      `json:"failed,omitempty"`
+	Truncated   bool     `json:"truncated,omitempty"`
+	IDs         []string `json:"ids,omitempty"`
+	Duration    string   `json:"duration,omitempty"`
 }
 
 // emit 把结果写成一行 JSON。返回值用于让 RunE 返回非 nil 错误以设置退出码。

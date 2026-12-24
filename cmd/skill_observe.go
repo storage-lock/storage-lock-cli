@@ -87,7 +87,10 @@ Examples:
 			} else {
 				free++
 			}
-			if staleAfter > 0 && !isHeld && !info.LeaseExpireTime.IsZero() &&
+			// 僵尸 = 仍标记为持有（LockCount>0）但租约早已过期：
+			// 持有者崩溃或被抢占后再没人释放，需要人工/运维 sweep 清理。
+			// 已释放的墓碑不是僵尸——它们的 LockCount 已是 0，只是还没到保留期。
+			if staleAfter > 0 && info.LockCount > 0 && !info.LeaseExpireTime.IsZero() &&
 				now.Sub(info.LeaseExpireTime) >= staleAfter {
 				stale++
 			}

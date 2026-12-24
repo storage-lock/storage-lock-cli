@@ -109,6 +109,8 @@ storage-lock-cli --storage mysql --dsn "$DSN" unlock jobs:daily --owner deploy-2
 - `skills delayed-queue`：带延迟的队列，用于退避重试（不需要 sleep）
 - `skills counter`：分布式原子计数器（含 CAS）
 - `skills observe`：一次 List 拿到全局锁快照与僵尸锁统计
+- `skills sweep`：清理陈旧锁记录。默认只删已释放且超过保留期的墓碑，绝不碰仍在持有的记录；
+  `--stale 1h` 是运维手动动作，额外清理持有者崩溃后留下的僵尸；`--dry-run` 先预览
 
 完整文档见 [go-storage-lock-skills](https://github.com/storage-lock/go-storage-lock-skills)。
 
