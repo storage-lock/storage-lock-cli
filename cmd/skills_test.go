@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	storage "github.com/storage-lock/go-storage"
 	storage_lock "github.com/storage-lock/go-storage-lock"
 )
 
@@ -281,5 +282,83 @@ func TestErrBadStaleWindow(t *testing.T) {
 	err := errBadStaleWindow("0s")
 	if err == nil || !strings.Contains(err.Error(), "--stale") {
 		t.Fatalf("want an error naming --stale, got %v", err)
+	}
+}
+
+// TestWaiterViews 验证 status 的 waiters 数组契约：
+// 每条都要带 owner_id/mode，时间用服务端 RFC3339，零值截止时间不能伪造成"现在"。
+func TestWaiterViews(t *testing.T) {
+	since := time.Date(2026, 12, 24, 9, 0, 1, 500_000_000, time.UTC)
+	until := since.Add(30 * time.Second)
+	got := waiterViews([]storage.LockWaiter{
+		{OwnerId: "agent/a", Mode: "read", Since: since, Until: until},
+		{OwnerId: "agent/b", Mode: "write", Since: since}, // 旧记录没有 Until
+	})
+	if len(got) != 2 {
+		t.Fatalf("waiters 长度 = %d, 期望 2", len(got))
+	}
+	if got[0].OwnerID != "agent/a" || got[0].Mode != "read" {
+		t.Fatalf("第一条 = %+v", got[0])
+	}
+	if got[0].Since != "2026-12-24T09:00:01.5Z" {
+		t.Fatalf("since = %q", got[0].Since)
+	}
+	if got[0].Until != "2026-12-24T09:00:31.5Z" {
+		t.Fatalf("until = %q", got[0].Until)
+	}
+	if got[1].Until != "" {
+		t.Fatalf("零值 until 应留空，实际 %q", got[1].Until)
+	}
+	if waiterViews(nil) != nil {
+		t.Fatal("空队列应输出 nil，不输出空数组")
+	}
+}
+
+// TestStatusCarriesWaiterArray 保证 skills status 实际把数组序列化进 JSON，
+// 而不仅是在内部结构里有这个字段。
+func TestStatusCarriesWaiterArray(t *testing.T) {
+	info := storage.LockInformation{
+		LockId:          "x",
+		OwnerId:         "agent/holder",
+		LockCount:       1,
+		LeaseExpireTime: time.Now().Add(20 * time.Second),
+		Waiters: []storage.LockWaiter{
+			{OwnerId: "agent/q", Mode: "write", Since: time.Now()},
+		},
+	}
+	status := &storage_lock.LockStatus{
+		Information:    info,
+		Held:           true,
+		RemainingLease: 20 * time.Second,
+		Waiters:        info.Waiters,
+	}
+	view := lockSnapshot(status, 5)
+	if view.Waiters == nil || len(view.Waiters) != 1 {
+		t.Fatalf("view.waiters = %+v", view.Waiters)
+	}
+	if view.Waiters[0].OwnerID != "agent/q" || view.Waiters[0].Mode != "write" {
+		t.Fatalf("waiter = %+v", view.Waiters[0])
+	}
+	if view.WaiterCount != 1 {
+		t.Fatalf("waiter_count = %d", view.WaiterCount)
+	}
+	data, err := json.Marshal(skillResult{Status: "held", LockID: "x", Waiters: view.Waiters, WaiterCount: view.WaiterCount})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded map[string]any
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	ws, ok := decoded["waiters"].([]any)
+	if !ok || len(ws) != 1 {
+		t.Fatalf("JSON waiters = %v", decoded["waiters"])
+	}
+	entry := ws[0].(map[string]any)
+	if entry["owner_id"] != "agent/q" || entry["mode"] != "write" {
+		t.Fatalf("JSON waiter = %v", entry)
+	}
+	if decoded["waiter_count"] != float64(1) {
+		t.Fatalf("waiter_count = %v", decoded["waiter_count"])
 	}
 }

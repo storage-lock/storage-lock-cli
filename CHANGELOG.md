@@ -9,6 +9,10 @@
   `--stale 1h` 是运维手动动作，额外清理"持有者崩溃后再没释放"的僵尸记录；
   `--dry-run` 只预览不删除。输出 `swept/eligible/skipped_held/failed/truncated/stale/ids`。
   清理依赖 `go-storage-lock` 的 `Sweep` / `SweepStale`，各服务端共用同一口径。
+- **`skills status` / `skills observe` 的 `waiters` 改为数组**：每条等待登记输出
+  `owner_id` / `mode`（read|write）/ `since` / `until`（服务端时钟，RFC3339），
+  另加 `waiter_count` 保留原来的个数口径。此前只有个数，Agent 判断"还轮不轮得到我、
+  前面的队要等多久"时只能猜。旧记录没有 `until` 时该字段留空，不伪造成"现在"。
 
 ### 修复
 

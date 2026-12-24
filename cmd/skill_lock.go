@@ -223,6 +223,7 @@ var skillStatusCmd = &cobra.Command{
 			RemainingLease:   view.RemainingLease,
 			LockCount:        view.LockCount,
 			Waiters:          view.Waiters,
+			WaiterCount:      view.WaiterCount,
 			ReadLock:         view.ReadLock,
 			Mode:             lockMode(view.ReadLock),
 			Meta:             view.Extra,

@@ -131,7 +131,8 @@ func lockSnapshot(status *storage_lock.LockStatus, token storage.Version) lockVi
 		LockCount:    info.LockCount,
 		FencingToken: token,
 		ReadLock:     info.ReadLock,
-		Waiters:      len(status.Waiters),
+		Waiters:      waiterViews(status.Waiters),
+		WaiterCount:  len(status.Waiters),
 		// 时间用服务端统一时钟算出的剩余租期，而不是本机时钟：
 		// 多台机器各算各的会导致对"是否已过期"判断不一致。
 		RemainingLease:  status.RemainingLease.Round(time.Millisecond).String(),
@@ -170,10 +171,42 @@ type lockView struct {
 	RemainingLease   string          `json:"remaining_lease,omitempty"`
 	LockBeginTime    string          `json:"lock_begin_time,omitempty"`
 	LeaseExpireTime  string          `json:"lease_expire_time,omitempty"`
-	Waiters          int             `json:"waiters,omitempty"`
+	Waiters          []waiterView    `json:"waiters,omitempty"`
+	WaiterCount      int             `json:"waiter_count,omitempty"`
 	WriteIntentOwner string          `json:"write_intent_owner,omitempty"`
 	WriteIntentAge   string          `json:"write_intent_age,omitempty"`
 	Extra            []string        `json:"meta,omitempty"`
+}
+
+// waiterView 是等待队列里的一条登记。
+//
+// 输出数组而不是个数：Agent 判断"还轮不轮得到我"需要知道前面排的是谁、
+// 排了多久、还要等多久；只有个数时它只能猜。
+type waiterView struct {
+	OwnerID string `json:"owner_id"`
+	Mode    string `json:"mode"`
+	Since   string `json:"since,omitempty"`
+	Until   string `json:"until,omitempty"`
+}
+
+// waiterViews 把存储里的等待者转成输出形态。时间统一用服务端时钟写出的 RFC3339，
+// 零值（旧记录没有截止时间）留空，不要伪造一个"现在"。
+func waiterViews(in []storage.LockWaiter) []waiterView {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]waiterView, 0, len(in))
+	for _, w := range in {
+		v := waiterView{OwnerID: w.OwnerId, Mode: w.Mode}
+		if !w.Since.IsZero() {
+			v.Since = w.Since.UTC().Format(time.RFC3339Nano)
+		}
+		if !w.Until.IsZero() {
+			v.Until = w.Until.UTC().Format(time.RFC3339Nano)
+		}
+		out = append(out, v)
+	}
+	return out
 }
 
 // inspected 拿一把锁的完整视图，并把"记录不存在"翻译成 free。

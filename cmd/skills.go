@@ -53,7 +53,8 @@ type skillResult struct {
 	LockCount      int             `json:"lock_count,omitempty"`
 	Command        string          `json:"command,omitempty"`
 	Output         string          `json:"output,omitempty"`
-	Waiters        int             `json:"waiters,omitempty"`
+	Waiters        []waiterView    `json:"waiters,omitempty"`
+	WaiterCount    int             `json:"waiter_count,omitempty"`
 	Message        string          `json:"message,omitempty"`
 	Error          string          `json:"error,omitempty"`
 
