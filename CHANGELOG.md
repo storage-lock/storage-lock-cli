@@ -16,6 +16,9 @@
 
 ### 变更
 
+- **依赖 `go-storage-lock-coordination` v0.2.0 → v0.3.0**：带上队列按入队顺序交付、
+  payload 跨租约存活、`Ack` 后永久不可见、`RateLimiter` 令牌饿死四个上游修复；
+  `skills queue/ratelimit` 的语义因此与上游一致。
 - **`--storage=cloud` 不再内置默认地址**：本项目不自带公共托管服务。服务端地址
   只会来自 `--dsn`、`STORAGE_LOCK_CLOUD_URL`、本地 `endpoints.json` 或验签通过的
   发现文档；都没有时直接报 `cloud storage needs a server URL`，不会把请求发往
