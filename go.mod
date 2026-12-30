@@ -20,8 +20,8 @@ require (
 	github.com/storage-lock/go-remote-storage v0.2.2
 	github.com/storage-lock/go-sqlite3-storage v0.2.0
 	github.com/storage-lock/go-sqlserver-storage v0.1.0
-	github.com/storage-lock/go-storage v0.1.1
-	github.com/storage-lock/go-storage-lock v0.3.2
+	github.com/storage-lock/go-storage v0.2.0
+	github.com/storage-lock/go-storage-lock v0.3.8
 	github.com/storage-lock/go-storage-lock-coordination v0.3.0
 	github.com/storage-lock/go-tidb-storage v0.1.0
 	modernc.org/sqlite v1.63.0
@@ -53,6 +53,7 @@ require (
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
 	github.com/spf13/pflag v1.0.5 // indirect
 	github.com/storage-lock/go-events v0.0.5 // indirect
+	github.com/storage-lock/go-leveldb-storage v0.1.1 // indirect
 	github.com/storage-lock/go-ntp-time-provider v0.0.3 // indirect
 	github.com/storage-lock/go-sql-based-storage v0.0.2 // indirect
 	github.com/storage-lock/go-storage-events v0.0.8 // indirect
