@@ -1,0 +1,18 @@
+# 文档索引
+
+本目录按类别归档长期文档。过程性产物（goal 的 report/retro/review/handoff）不放在这里。
+
+| 类别 | 说明 |
+|---|---|
+| `guides/` | 面向使用者的功能说明与操作指南 |
+| `plans/` | 设计草案与实施方案 |
+| `audits/` | 审查、巡检结论 |
+| `ops/` | 部署与运维记录 |
+| `notes/` | 零散笔记与记录 |
+| `archive/` | 已被取代的旧文档 |
+
+## 现有文档
+
+### guides
+
+- [2027-01-02 skills doctor：锁体检](guides/2027-01-02-skills-doctor.md) —— `skills doctor` 的输出契约、结论码与边界取舍。

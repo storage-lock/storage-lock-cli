@@ -1,5 +1,17 @@
 # Changelog
 
+## 未发布
+
+### 新增
+
+- **`skills doctor`**：只读锁体检。把"哪里不对"固化成机器可读结论：僵尸持有者
+  （`stale_holder`，error）、最后时刻租约（`lease_starved`）、排队过久的等待者
+  （`long_waiter`）、卡住的写意图（`stuck_write_intent`）、墓碑清理标记残留
+  （`orphan_marker`）、存储必备能力缺失（`storage_capability`）。只做一次
+  `ListLocks` + 一次 `GetTime`，**零写入**；每条结论带稳定 `code` 与
+  `error/warn/info` 严重度，顶层 `healthy` 仅在出现 error 时为 false；空库输出
+  `nothing_to_check` 而不是一片空白。详见 `docs/guides/2027-01-02-skills-doctor.md`。
+
 ## v0.3.1
 _发布日期：2026-12-30_
 

@@ -114,6 +114,12 @@ storage-lock-cli --storage mysql --dsn "$DSN" unlock jobs:daily --owner deploy-2
 - `skills observe`：一次 List 拿到全局锁快照与僵尸锁统计
 - `skills sweep`：清理陈旧锁记录。默认只删已释放且超过保留期的墓碑，绝不碰仍在持有的记录；
   `--stale 1h` 是运维手动动作，额外清理持有者崩溃后留下的僵尸；`--dry-run` 先预览
+- `skills doctor`：只读体检（一次 List + 一次 GetTime，不做任何写入）。它不回答"有什么"，
+  而回答"哪里不对"：僵尸持有者（`stale_holder`）、租约不够一次续租（`lease_starved`）、
+  排队过久的等待者（`long_waiter`）、卡住的写意图（`stuck_write_intent`）、
+  墓碑清理标记残留（`orphan_marker`）、存储必备能力缺失（`storage_capability`）。
+  每条结论带稳定的 `code` 与 `error/warn/info` 严重度，顶层 `healthy`（恒在，不会因为 true 就消失）
+  只在出现 error 时为 false；空库输出 `nothing_to_check`，不会给出一片空白
 
 完整文档见 [go-storage-lock-skills](https://github.com/storage-lock/go-storage-lock-skills)。
 

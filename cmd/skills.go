@@ -37,7 +37,9 @@ The storage backend is selected by the global --storage / --dsn flags.
   queue                            visibility-timeout work queue
   delayed-queue                    work queue with per-item delay (backoff retries)
   counter                          distributed atomic counter
-  observe                          one-shot snapshot of all locks`,
+  observe                          one-shot snapshot of all locks
+  doctor                           read-only health check: stale holders, starved leases,
+                                   blocked waiters, write-intent staleness, capability gaps`,
 }
 
 // skillResult 是所有 skills 子命令的输出契约。
@@ -102,6 +104,16 @@ type skillResult struct {
 	Truncated   bool     `json:"truncated,omitempty"`
 	IDs         []string `json:"ids,omitempty"`
 	Duration    string   `json:"duration,omitempty"`
+
+	// doctor 的体检结果。Findings 的 code 是稳定标识，调用方按 code 分支；
+	// Healthy 只有出现 error 级结论时才为 false（warn 属于活性/卫生提示）。
+	StorageName  string   `json:"storage_name,omitempty"`
+	Capabilities []string `json:"capabilities,omitempty"`
+	MissingCaps  []string `json:"missing_capabilities,omitempty"`
+	// Healthy 故意不带 omitempty：doctor 的契约是"healthy 恒在"，
+	// 调用方可以直接读 d.healthy 做分支；true 时字段消失会让脚本误判为 false。
+	Healthy  *bool     `json:"healthy,omitempty"`
+	Findings []finding `json:"findings,omitempty"`
 }
 
 // emit 把结果写成一行 JSON。返回值用于让 RunE 返回非 nil 错误以设置退出码。
