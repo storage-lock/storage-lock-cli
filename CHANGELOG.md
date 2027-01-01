@@ -12,6 +12,14 @@
   `error/warn/info` 严重度，顶层 `healthy` 仅在出现 error 时为 false；空库输出
   `nothing_to_check` 而不是一片空白。详见 `docs/guides/2027-01-02-skills-doctor.md`。
 
+### 依赖
+
+- 升级到 `go-storage` v0.2.3 / `go-storage-lock` v0.4.5：拿到墓碑保留排队登记与 `Extra`、
+  `Renew` 版本冲突重试上限、`Inspect` 深拷贝、清理路径按 `CapabilityAtomicDelete` 分流
+  四个修复。**升级前 `skills sweep` 在不支持条件删除的后端（如 sqlite3、S3 族）会直接
+  物理删除僵尸记录**，升级后改为 CAS 改写墓碑并在 `meta` 打 `storage-lock-sweep-cleaned`
+  水位标记，`skills doctor` 会以 `orphan_marker` 报出来。
+
 ## v0.3.1
 _发布日期：2026-12-30_
 
