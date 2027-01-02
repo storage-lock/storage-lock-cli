@@ -120,6 +120,10 @@ storage-lock-cli --storage mysql --dsn "$DSN" unlock jobs:daily --owner deploy-2
   墓碑清理标记残留（`orphan_marker`）、存储必备能力缺失（`storage_capability`）。
   每条结论带稳定的 `code` 与 `error/warn/info` 严重度，顶层 `healthy`（恒在，不会因为 true 就消失）
   只在出现 error 时为 false；空库输出 `nothing_to_check`，不会给出一片空白
+- `skills proto`：把每条记录归成 `held` / `zombie` / `tombstone`，用**一个布尔字段**
+  `mutual_exclusion_safe` 回答"此刻动手安不安全"。有僵尸时为 false，并直接给出
+  `skills sweep --stale` 的清理指引。计数永远精确（`--limit` 只截逐条明细）；
+  `--zombie-after` 默认 10m，避免把看门狗的一轮抖动误报成僵尸
 
 完整文档见 [go-storage-lock-skills](https://github.com/storage-lock/go-storage-lock-skills)。
 

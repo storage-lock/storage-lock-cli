@@ -16,3 +16,4 @@
 ### guides
 
 - [2027-01-02 skills doctor：锁体检](guides/2027-01-02-skills-doctor.md) —— `skills doctor` 的输出契约、结论码与边界取舍。
+- [2027-01-02 skills proto：现在动手安不安全](guides/2027-01-02-skills-proto.md) —— 把锁记录归成 held / zombie / tombstone，用一个布尔字段回答"此刻动手安不安全"。

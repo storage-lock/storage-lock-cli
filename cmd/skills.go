@@ -39,7 +39,9 @@ The storage backend is selected by the global --storage / --dsn flags.
   counter                          distributed atomic counter
   observe                          one-shot snapshot of all locks
   doctor                           read-only health check: stale holders, starved leases,
-                                   blocked waiters, write-intent staleness, capability gaps`,
+                                   blocked waiters, write-intent staleness, capability gaps
+  proto                            classify records as held / zombie / tombstone and answer
+                                   "is mutual exclusion still holding right now?"`,
 }
 
 // skillResult 是所有 skills 子命令的输出契约。
@@ -114,6 +116,16 @@ type skillResult struct {
 	// 调用方可以直接读 d.healthy 做分支；true 时字段消失会让脚本误判为 false。
 	Healthy  *bool     `json:"healthy,omitempty"`
 	Findings []finding `json:"findings,omitempty"`
+
+	// proto 的安全判定与逐条归类。
+	// Zombie 与 observe 的 Stale 不是一回事：Stale 是"过期一分钟以上"的粗略计数，
+	// Zombie 是"过期超过 --zombie-after"、且判定为会破坏互斥性的记录。
+	Zombie int `json:"zombie,omitempty"`
+	// MutuallyExclusiveOK 用指针：false 是必须能被调用方看到的有效结论，
+	// 若带 omitempty，false 会字段消失，脚本读不到就误判为安全。
+	MutuallyExclusiveOK *bool         `json:"mutual_exclusion_safe,omitempty"`
+	ProtoCounts         *protoCounts  `json:"proto_counts,omitempty"`
+	ProtoRecords        []protoRecord `json:"proto_records,omitempty"`
 }
 
 // emit 把结果写成一行 JSON。返回值用于让 RunE 返回非 nil 错误以设置退出码。
