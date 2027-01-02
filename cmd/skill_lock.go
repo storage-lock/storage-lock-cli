@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os/signal"
 	"syscall"
 	"time"
@@ -46,6 +47,31 @@ var skillAcquireCmd = &cobra.Command{
 			return emit(skillResult{LockID: skillLockID}, err)
 		}
 		owner := ownerOrDefault(skillLockOwner)
+
+		// 预演：只用 Inspect 读一次现状，绝不 Lock/TryLock。
+		// 这里必须走 inspect 而不是"默认会成功"：同一 owner 重入是成功的（令牌不变），
+		// 换 owner 或有未过期的执行者则真跑会 BUSY —— 预演的价值就是提前说出是哪种。
+		if dryRunEnabled() {
+			view, perr := inspected(cmd.Context(), lock, skillLockID, owner)
+			if perr != nil {
+				return emit(skillResult{LockID: skillLockID, OwnerID: owner}, perr)
+			}
+			plan := plannedAction{Action: actionAcquire, Target: skillLockID, Owner: owner}
+			switch {
+			case view.Status == "held" && view.OwnerID == owner:
+				plan.Note = "real run would reenter: this owner already holds the lock, fencing token stays " +
+					fmt.Sprint(uint64(view.FencingToken))
+			case view.Status == "held":
+				plan.Note = "real run would FAIL: lock is held by " + orDash(view.OwnerID) +
+					" until the lease ends, pass --wait to queue behind it"
+			default:
+				plan.Note = "real run would acquire the lock with a fresh fencing token and a " +
+					ttl.String() + " lease"
+			}
+			return printPlan(skillResult{LockID: skillLockID, OwnerID: owner,
+				FencingToken: view.FencingToken, RemainingLease: view.RemainingLease,
+				LockCount: view.LockCount, Meta: metaSlice(meta)}, plan)
+		}
 
 		ctx, cancel := skillContext(cmd)
 		defer cancel()
@@ -144,6 +170,30 @@ var skillRenewCmd = &cobra.Command{
 		if err != nil {
 			return emit(skillResult{LockID: skillRenewID, OwnerID: skillRenewOwner}, err)
 		}
+
+		// 预演：Renew 只对"当前确实由该 owner 持有"的锁有效，
+		// 只看 Inspect 就能给出真跑会成功还是 lost，不必冒一次真续租。
+		if dryRunEnabled() {
+			view, perr := inspected(cmd.Context(), lock, skillRenewID, skillRenewOwner)
+			if perr != nil {
+				return emit(skillResult{LockID: skillRenewID, OwnerID: skillRenewOwner}, perr)
+			}
+			plan := plannedAction{Action: actionRenew, Target: skillRenewID, Owner: skillRenewOwner}
+			switch {
+			case view.Status != "held":
+				plan.Note = "nothing to renew: no active holder — real run would return status=lost"
+			case view.OwnerID != skillRenewOwner:
+				plan.Note = "real run would FAIL: the lock is held by " + orDash(view.OwnerID) +
+					", not by " + skillRenewOwner + " — renew only works for the current holder"
+			default:
+				plan.Note = "real run would extend this lease to " + ttl.String() +
+					"; fencing token stays " + fmt.Sprint(uint64(view.FencingToken))
+			}
+			return printPlan(skillResult{LockID: skillRenewID, OwnerID: skillRenewOwner,
+				FencingToken: view.FencingToken, RemainingLease: view.RemainingLease,
+				LockCount: view.LockCount}, plan)
+		}
+
 		ctx, cancel := skillContext(cmd)
 		defer cancel()
 		if err := lock.Renew(ctx, skillRenewOwner); err != nil {
@@ -181,6 +231,32 @@ var skillUnlockCmd = &cobra.Command{
 			return emit(skillResult{LockID: skillUnlockID, OwnerID: skillUnlockOwner}, err)
 		}
 		// 释放要尽力完成：调用方取消不该把已经开始的解锁打断在中间。
+		// --dry-run：先真读一次锁，把"真跑会不会成功"也答出来。
+		// 只用只读操作，绝不调用 UnLock；身份不符/已过期在这里就暴露，
+		// 免得 Agent 真的把别人的锁解掉之后才发现 owner 传错。
+		if dryRunEnabled() {
+			view, perr := inspected(cmd.Context(), lock, skillUnlockID, skillUnlockOwner)
+			if perr != nil {
+				return emit(skillResult{LockID: skillUnlockID, OwnerID: skillUnlockOwner}, perr)
+			}
+			plan := plannedAction{
+				Action: actionRelease, Target: skillUnlockID, Owner: skillUnlockOwner,
+				Note: "would release this lock",
+			}
+			switch {
+			case view.Status != "held":
+				plan.Note = "nothing to release: lock is not held (real run would report ErrLockNotFound)"
+			case view.OwnerID != skillUnlockOwner:
+				// 真跑会返回 ErrLockNotBelongYou，HTTP 面映射成 423 Locked
+			// （storage-lock-http-api/admin/server.go:165），这里如实说出来。
+				plan.Note = "real run would FAIL: lock is held by " + view.OwnerID + ", not keep --owner"
+			default:
+				plan.Note = "real run would succeed: --owner matches the holder"
+			}
+			return printPlan(skillResult{LockID: view.LockID, OwnerID: skillUnlockOwner,
+				FencingToken: view.FencingToken, RemainingLease: view.RemainingLease,
+				LockCount: view.LockCount}, plan)
+		}
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(cmd.Context()), storage_lock.DefaultUnlockTimeout)
 		defer cancel()
 		if err := lock.UnLock(ctx, skillUnlockOwner); err != nil {

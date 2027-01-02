@@ -90,6 +90,33 @@ Examples:
 			}
 		}
 
+		if dryRunEnabled() {
+			// 只读 Inspect，不抢执行权。
+			//
+			// 边界说明：OnceTask 把"已完成"与"从未执行"都表现为一条未被持有的记录，
+			// 单靠只读快照分不出来。所以这里只报当前可见状态，并明说真跑才给准确结论——
+			// 给出一个猜出来的 already_ran 比不给更危险。
+			lock, lerr := skillLock(skillOnceID, ttl, false)
+			if lerr != nil {
+				return emit(skillResult{LockID: skillOnceID, OwnerID: owner}, lerr)
+			}
+			view, perr := inspected(ctx, lock, skillOnceID, "")
+			if perr != nil {
+				return emit(skillResult{LockID: skillOnceID, OwnerID: owner}, perr)
+			}
+			plan := plannedAction{Action: actionClaim, Target: skillOnceID, Owner: owner,
+				Note: "real run would claim the task if it never ran and nobody holds it; " +
+					"a read-only snapshot cannot tell an already-done task from a fresh one"}
+			if view.Status == "held" {
+				plan.Note = "real run would be BUSY: another agent holds the claim right now"
+			}
+			if hold > 0 {
+				plan.Note += "; --hold " + hold.String() + " would keep the claim alive, then abandon it"
+			}
+			return printPlan(skillResult{LockID: skillOnceID, OwnerID: owner,
+				FencingToken: view.FencingToken, RemainingLease: view.RemainingLease}, plan)
+		}
+
 		run, err := task.TryRun(ctx, owner)
 		if err != nil {
 			result := skillResult{LockID: skillOnceID, OwnerID: owner}
@@ -152,6 +179,34 @@ func finishOnce(ctx context.Context, complete, abandon bool) error {
 		*skillLockOptions(skillOnceID, storage_lock.DefaultLeaseExpireAfter, false))
 	if err != nil {
 		return emit(skillResult{LockID: skillOnceID}, err)
+	}
+	if dryRunEnabled() {
+		// complete / abort 作用在别人的执行权上会被拒绝（owner 是唯一凭据），
+		// 预演先读出来：谁现在持有这条记录。
+		lock, lerr := skillLock(skillOnceID, storage_lock.DefaultLeaseExpireAfter, false)
+		if lerr != nil {
+			return emit(skillResult{LockID: skillOnceID, OwnerID: skillOnceOwner}, lerr)
+		}
+		plan := plannedAction{Action: actionComplete, Target: skillOnceID, Owner: skillOnceOwner,
+			Note: "would mark the task permanently done"}
+		if abandon {
+			plan.Action = actionAbort
+			plan.Note = "would give the claim back so another agent may retry"
+		}
+		view, perr := inspected(ctx, lock, skillOnceID, skillOnceOwner)
+		if perr != nil {
+			return emit(skillResult{LockID: skillOnceID, OwnerID: skillOnceOwner}, perr)
+		}
+		switch {
+		case view.Status != "held":
+			plan.Note = "real run would FAIL: nobody holds this claim now, so there is nothing to finish"
+		case view.OwnerID != skillOnceOwner:
+			plan.Note = "real run would FAIL: claim is held by " + view.OwnerID + ", not by --owner"
+		default:
+			plan.Note += "; real run would succeed: --owner matches the holder"
+		}
+		return printPlan(skillResult{LockID: skillOnceID, OwnerID: skillOnceOwner,
+			FencingToken: view.FencingToken}, plan)
 	}
 	if abandon {
 		run, err := task.TryRun(ctx, skillOnceOwner)

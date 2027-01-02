@@ -117,6 +117,11 @@ type skillResult struct {
 	Healthy  *bool     `json:"healthy,omitempty"`
 	Findings []finding `json:"findings,omitempty"`
 
+	// --dry-run 的两个字段。DryRun 不用 omitempty：预演时必须能被调用方
+	// 一眼看出来，"字段消失"等同于"没说清楚到底跑没跑"。
+	DryRun  bool           `json:"dry_run,omitempty"`
+	Planned *plannedAction `json:"planned,omitempty"`
+
 	// proto 的安全判定与逐条归类。
 	// Zombie 与 observe 的 Stale 不是一回事：Stale 是"过期一分钟以上"的粗略计数，
 	// Zombie 是"过期超过 --zombie-after"、且判定为会破坏互斥性的记录。
@@ -135,6 +140,14 @@ func emit(fields skillResult, err error) error {
 		fields.Error = err.Error()
 	} else {
 		fields.Success = true
+	}
+	// --output=table 是人读模式：渲染同一份 skillResult，不改任何判定。
+	// JSON 仍是默认输出——Agent 解析的是它，表格只是排障时的另一种视图。
+	if outputFormat == "table" {
+		if renderErr := writeTable(os.Stdout, fields); renderErr != nil {
+			return renderErr
+		}
+		return err
 	}
 	encoder := json.NewEncoder(os.Stdout)
 	encoder.SetEscapeHTML(false)
@@ -205,6 +218,12 @@ func parseTTL(raw string) (time.Duration, error) {
 	return ttl, nil
 }
 
+var skillDryRun bool
+
 func init() {
+	// --dry-run 挂在 skills 组上而不是每个命令上：Agent 学一次用法，
+	// 15 个子命令都通用；需要预演时不必逐个记住 flag 名。
+	skillsCmd.PersistentFlags().BoolVar(&skillDryRun, "dry-run", false,
+		"print the write plan without touching storage (supported by every mutating subcommand)")
 	rootCmd.AddCommand(skillsCmd)
 }

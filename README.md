@@ -78,7 +78,24 @@ storage-lock-cli --storage mysql --dsn 'user:password@tcp(host:3306)/db' <comman
 - `--storage`：存储实现名称
 - `--dsn`：连接串
 - `--timeout`：命令超时
-- `--output=json|table`：输出格式
+- `--output=json|table`：输出格式。`table` 对 `skills doctor|observe|proto` 与所有预演输出都能渲染明细
+  （见 [预演与表格](docs/guides/2027-01-02-skills-dry-run-and-table.md)）
+
+### 预演：先看后果再动手
+
+`skills` 组支持统一的 `--dry-run`，覆盖全部破坏性命令（lock/renew/unlock/with-lock/once/
+queue/delayed-queue/semaphore/semaphore-release/leader-election/rw-lock/counter/rate-limit/sweep）：
+
+```bash
+storage-lock-cli --storage=X skills --dry-run sweep
+storage-lock-cli --storage=X skills --dry-run unlock --id=deploy --owner=agent-a
+storage-lock-cli --storage=X --output=table skills --dry-run queue --id=jobs --push --item=build-42
+```
+
+预演只用只读接口读一次真实存储，输出 `status:"planned"` + `dry_run:true` +
+`planned{action,target,owner,item_id,note}`，并在 `note` 里直接告诉你真跑会
+**成功**、**失败**（还会点名当前持有者）还是**幂等空操作**。它绝不输出 `swept`、`healthy`
+这类判定字段——把"预演 0 条"读成"清理过且没有积压"是最常见的误判。
 
 ### 运维命令
 
@@ -113,7 +130,7 @@ storage-lock-cli --storage mysql --dsn "$DSN" unlock jobs:daily --owner deploy-2
 - `skills counter`：分布式原子计数器（含 CAS）
 - `skills observe`：一次 List 拿到全局锁快照与僵尸锁统计
 - `skills sweep`：清理陈旧锁记录。默认只删已释放且超过保留期的墓碑，绝不碰仍在持有的记录；
-  `--stale 1h` 是运维手动动作，额外清理持有者崩溃后留下的僵尸；`--dry-run` 先预览
+  `--stale 1h` 是运维手动动作，额外清理持有者崩溃后留下的僵尸；`skills --dry-run sweep` 先预览
 - `skills doctor`：只读体检（一次 List + 一次 GetTime，不做任何写入）。它不回答"有什么"，
   而回答"哪里不对"：僵尸持有者（`stale_holder`）、租约不够一次续租（`lease_starved`）、
   排队过久的等待者（`long_waiter`）、卡住的写意图（`stuck_write_intent`）、

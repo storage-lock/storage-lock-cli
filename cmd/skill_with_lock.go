@@ -52,6 +52,22 @@ Examples:
 			owner = "with-lock/" + uuid.NewString()
 		}
 
+		if dryRunEnabled() {
+			// with-lock 是最危险的一条：它会真的跑子命令。
+			// 预演里只读锁状态，并且明确告诉调用方"命令不会被执行"。
+			view, perr := inspected(cmd.Context(), lock, skillWithLockID, owner)
+			if perr != nil {
+				return emit(skillResult{LockID: skillWithLockID, OwnerID: owner}, perr)
+			}
+			note := "real run would WAIT for the lock, run " + args[0] + ", then release it"
+			if view.Status == "held" && view.OwnerID != owner {
+				note = "real run would block: the lock is held by " + view.OwnerID + " (with --wait it keeps retrying)"
+			}
+			return printPlan(skillResult{LockID: skillWithLockID, OwnerID: owner, Command: args[0],
+				FencingToken: view.FencingToken, RemainingLease: view.RemainingLease},
+				plannedAction{Action: actionRun, Target: skillWithLockID, Owner: owner, Note: note})
+		}
+
 		ctx, cancel := signal.NotifyContext(cmd.Context(), syscall.SIGINT, syscall.SIGTERM)
 		defer cancel()
 

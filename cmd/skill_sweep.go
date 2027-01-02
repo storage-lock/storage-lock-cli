@@ -26,12 +26,11 @@ import (
 var (
 	skillSweepRetention string
 	skillSweepBatch     int
-	skillSweepDryRun    bool
 	skillSweepStale     string
 )
 
 var skillSweepCmd = &cobra.Command{
-	Use:   "sweep [--retention 720h] [--stale 1h] [--batch N] [--dry-run]",
+	Use:   "sweep [--retention 720h] [--stale 1h] [--batch N]\n  storage-lock-cli --storage=X skills --dry-run sweep   # preview",
 	Short: "delete stale lock records (tombstones and, optionally, zombies)",
 	Long: `Remove old records so the backing storage does not grow forever.
 
@@ -45,7 +44,7 @@ actually held would roll the fencing token backwards.
                      lease expired more than this long ago (owner died or was
                      preempted and never released). Manual operation only.
   --batch 500        delete at most N records per run (0 = unlimited)
-  --dry-run          report what would be deleted; change nothing
+  --dry-run          (on the "skills" group) report what would be deleted; change nothing
 
 Output fields:
   swept          records actually deleted
@@ -56,17 +55,21 @@ Output fields:
   stale          zombie records matched by --stale
   ids            lock ids deleted (or that would be, under --dry-run)
 
-Always preview first:
-  storage-lock-cli --storage=cloud skills sweep --dry-run
-  storage-lock-cli --storage=cloud skills sweep --dry-run --stale=1h`,
+Always preview first (--dry-run sits on the skills group, before the subcommand):
+  storage-lock-cli --storage=cloud skills --dry-run sweep
+  storage-lock-cli --storage=cloud skills --dry-run sweep --stale=1h`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		ctx, cancel := skillContext(cmd)
 		defer cancel()
 
+		// dry-run 只有一个真源：skills 组上的 --dry-run。
+		// 早先 sweep 自带一个同名 flag，两个 flag 各自为政时
+		// `skills --dry-run sweep` 会被静默忽略——正是 --dry-run 最不该失效的场景。
+		dryRun := dryRunEnabled()
 		opts := storage_lock.SweepOptions{
 			BatchSize: skillSweepBatch,
-			DryRun:    skillSweepDryRun,
+			DryRun:    dryRun,
 		}
 		if skillSweepRetention != "" {
 			d, err := waitDuration(skillSweepRetention)
@@ -104,13 +107,15 @@ Always preview first:
 
 		status := "swept"
 		switch {
-		case skillSweepDryRun:
-			status = "dry_run"
+		case dryRun:
+			// 与其余 skills 子命令统一：预演的词只有一个，脚本不用记两套。
+			status = planStatus
 		case res.Empty():
 			status = "nothing_to_do"
 		}
 		return emit(skillResult{
 			Status:      status,
+			DryRun:      dryRun,
 			Swept:       res.Swept,
 			Eligible:    res.Eligible,
 			SkippedHeld: res.SkippedHeld,
@@ -119,7 +124,7 @@ Always preview first:
 			Stale:       res.Stale,
 			IDs:         res.IDs,
 			Duration:    res.Duration.Round(time.Millisecond).String(),
-			Message:     sweepSummary(res, skillSweepDryRun),
+			Message:     sweepSummary(res, dryRun),
 		}, nil)
 	},
 }
@@ -159,6 +164,5 @@ func init() {
 	skillSweepCmd.Flags().StringVar(&skillSweepStale, "stale", "",
 		"ALSO delete zombies whose lease expired longer ago than this (manual only, e.g. 1h)")
 	skillSweepCmd.Flags().IntVar(&skillSweepBatch, "batch", 0, "delete at most N records (0 = package default)")
-	skillSweepCmd.Flags().BoolVar(&skillSweepDryRun, "dry-run", false, "report what would be deleted; change nothing")
 	skillsCmd.AddCommand(skillSweepCmd)
 }

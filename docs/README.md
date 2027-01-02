@@ -17,3 +17,4 @@
 
 - [2027-01-02 skills doctor：锁体检](guides/2027-01-02-skills-doctor.md) —— `skills doctor` 的输出契约、结论码与边界取舍。
 - [2027-01-02 skills proto：现在动手安不安全](guides/2027-01-02-skills-proto.md) —— 把锁记录归成 held / zombie / tombstone，用一个布尔字段回答"此刻动手安不安全"。
+- [2027-01-02 skills --dry-run 与 --output=table](guides/2027-01-02-skills-dry-run-and-table.md) —— 预演的 `planned` 契约、"真跑会不会失败"的预告、两条诚实的"我不知道"，以及表格输出的覆盖范围。

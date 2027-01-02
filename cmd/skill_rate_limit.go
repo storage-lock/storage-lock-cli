@@ -69,6 +69,28 @@ Examples:
 		ctx, cancel := skillContext(cmd)
 		defer cancel()
 
+		if dryRunEnabled() {
+			take := takeCount()
+			current, _ := limiter.Tokens(ctx)
+			action, note := actionWrite, "would consume "+itoa(take)+" token(s)"
+			switch {
+			case skillRateRefill > 0:
+				action, note = actionWrite, "would add "+itoa(skillRateRefill)+" token(s) back"
+			case skillRateTokens:
+				// --tokens 本来就不写，action 留空会让按 action 分支的调用方漏掉这一步。
+				// 用具体动词"读"更清楚：预演等同于真跑，两者都不改动任何东西。
+				action, note = "inspect", "read-only: --tokens does not modify anything; a real run just reports the count"
+			default:
+				if current < take {
+					note = "real run would be DENIED: only " + itoa(current) + " token(s) available, need " + itoa(take)
+				} else {
+					note = "real run would be ALLOWED: " + itoa(current) + " token(s) available, need " + itoa(take)
+				}
+			}
+			plan := plannedAction{Action: action, Target: skillRateID, Note: note}
+			return printPlan(skillResult{LockID: skillRateID, Tokens: current, Value: current}, plan)
+		}
+
 		switch {
 		case skillRateTokens:
 			n, err := limiter.Tokens(ctx)
@@ -90,12 +112,20 @@ Examples:
 	},
 }
 
+// takeCount 归一化 --take：0 或负数都按 1 次调用算。
+//
+// 抽出来是因为 --dry-run 与真跑必须用同一个 take，否则"预演说能过、真跑被拒"
+// 会在限流场景下变成最难查的一类不一致。
+func takeCount() int64 {
+	if skillRateTake <= 0 {
+		return 1
+	}
+	return skillRateTake
+}
+
 // takeTokens 消耗令牌；--wait 时按短间隔轮询直到拿够或超时。
 func takeTokens(cmd *cobra.Command, ctx context.Context, limiter *coordination.RateLimiter) error {
-	take := skillRateTake
-	if take <= 0 {
-		take = 1
-	}
+	take := takeCount()
 	wait, err := waitDuration(skillRateWait)
 	if err != nil {
 		return emit(skillResult{LockID: skillRateID}, err)

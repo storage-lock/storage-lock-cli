@@ -96,6 +96,25 @@ func emitQueuePush(ctx context.Context, q *coordination.Queue) error {
 	if id == "" {
 		id = "item-" + uuid.NewString()
 	}
+	if dryRunEnabled() {
+		// Peek 是只读的：用真实可见性告诉调用方"这个 id 现在是否已经在队列里"。
+		// 真跑遇到同 id 会返回 busy（元素幂等存在），把这一点在预演里说清楚，
+		// 免得 Agent 先干跑一次就误以为推送成功。
+		plan := plannedAction{Action: actionPush, Target: skillQueueID, ItemID: id,
+			Note: "would enqueue this item"}
+		if items, perr := q.Peek(ctx); perr == nil {
+			for _, it := range items {
+				if it.ID == id {
+					plan.Note = "real run would be a no-op: an item with this id is already visible"
+					break
+				}
+			}
+		} else {
+			// 只读预演都失败时不要假装成功：如实回传错误，让调用方先修存储。
+			return emit(skillResult{LockID: skillQueueID, ItemID: id}, perr)
+		}
+		return printPlan(skillResult{LockID: skillQueueID, ItemID: id, Payload: skillQueuePayload}, plan)
+	}
 	if err := q.Push(ctx, id, skillQueuePayload); err != nil {
 		result := skillResult{LockID: skillQueueID, ItemID: id, Status: "busy"}
 		if isContended(err) {
@@ -130,6 +149,25 @@ func emitQueueClaim(cmd *cobra.Command, ctx context.Context, q *coordination.Que
 			wait = w
 		}
 	}
+	if dryRunEnabled() {
+		// Claim 是"把元素租给我"，真跑会写所有者与租约；预演只读观察可见性。
+		plan := plannedAction{Action: actionClaim, Target: skillQueueID, Owner: owner,
+			Note: "real run would FAIL: no visible item right now"}
+		items, perr := q.Peek(ctx)
+		if perr != nil {
+			return emit(skillResult{LockID: skillQueueID, OwnerID: owner}, perr)
+		}
+		if len(items) > 0 {
+			plan.ItemID = items[0].ID
+			// Peek 与 Claim 用同一种排序（queue.go:104 "按 Claim 的先后顺序"），
+			// 所以 Peek 的第一条就是真跑会拿到的那条。
+			plan.Note = "real run would claim item " + items[0].ID + " (same order as Claim)"
+		}
+		if wait > 0 {
+			plan.Note += "; with --wait it would keep polling up to " + wait.String()
+		}
+		return printPlan(skillResult{LockID: skillQueueID, OwnerID: owner, ItemID: plan.ItemID}, plan)
+	}
 	deadline := time.Now().Add(wait)
 	for {
 		item, err := q.Claim(ctx, owner)
@@ -162,6 +200,25 @@ func emitQueueAck(ctx context.Context, q *coordination.Queue) error {
 	if skillQueueOwner == "" {
 		return emit(skillResult{LockID: skillQueueID, ItemID: skillQueueItemID},
 			errors.New("--owner is required to ack (it was returned by --claim"))
+	}
+	if dryRunEnabled() {
+		// 元素是否还在、是否由这个 owner 持有，都只能靠只读观察：
+		// 队列里被 claim 走的元素不出现在 Peek 结果里（受可见性超时保护）。
+		plan := plannedAction{Action: actionAck, Target: skillQueueID, ItemID: skillQueueItemID,
+			Owner: skillQueueOwner, Note: "would remove this item from the queue for good"}
+		items, perr := q.Peek(ctx)
+		if perr != nil {
+			return emit(skillResult{LockID: skillQueueID, ItemID: skillQueueItemID}, perr)
+		}
+		plan.Note = "real run would FAIL: item is not visible (already acked, claimed by someone else, " +
+			"or never pushed); rerun without --dry-run only if you are sure it is yours"
+		for _, it := range items {
+			if it.ID == skillQueueItemID {
+				plan.Note = "real run would succeed: item is visible and will be deleted"
+				break
+			}
+		}
+		return printPlan(skillResult{LockID: skillQueueID, ItemID: skillQueueItemID, OwnerID: skillQueueOwner}, plan)
 	}
 	// Ack 走 AckByOwner：Claim 与 Ack 通常发生在**不同进程**（Agent 每次调用都是新进程），
 	// owner 是租约凭证，对不上时底层 UnLock 会拒绝，不会误删别人的元素。

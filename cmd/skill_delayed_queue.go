@@ -87,6 +87,20 @@ Examples:
 }
 
 func emitDQClaim(ctx context.Context, q *coordination.DelayedQueue) error {
+	if dryRunEnabled() {
+		owner := ownerOrDefault(skillDQOwner)
+		items, perr := q.Peek(ctx)
+		if perr != nil {
+			return emit(skillResult{LockID: skillDQID, OwnerID: owner}, perr)
+		}
+		plan := plannedAction{Action: actionClaim, Target: skillDQID, Owner: owner,
+			Note: "real run would FAIL: no item has cleared its delay yet"}
+		if len(items) > 0 {
+			plan.ItemID = items[0].ID
+			plan.Note = "real run would claim item " + items[0].ID + ", which is already visible"
+		}
+		return printPlan(skillResult{LockID: skillDQID, OwnerID: owner, ItemID: plan.ItemID}, plan)
+	}
 	item, err := q.Claim(ctx, ownerOrDefault(skillDQOwner))
 	if err != nil {
 		if errors.Is(err, coordination.ErrQueueEmpty) {
@@ -115,6 +129,12 @@ func emitDQPush(ctx context.Context, q *coordination.DelayedQueue) error {
 	if id == "" {
 		id = "item-" + uuid.NewString()
 	}
+	if dryRunEnabled() {
+		return printPlan(skillResult{LockID: skillDQID, ItemID: id, Payload: skillDQPayload,
+			ReadyAt: time.Now().Add(delay).UTC().Format(time.RFC3339Nano)},
+			plannedAction{Action: actionPush, Target: skillDQID, ItemID: id,
+				Note: "would enqueue this item, visible after " + delay.String()})
+	}
 	if err := q.Push(ctx, id, skillDQPayload, delay); err != nil {
 		if isContended(err) {
 			return emit(skillResult{LockID: skillDQID, ItemID: id, Status: "busy",
@@ -136,6 +156,25 @@ func emitDQAck(ctx context.Context, q *coordination.DelayedQueue) error {
 	}
 	ackCtx, ackCancel := context.WithTimeout(context.WithoutCancel(ctx), storage_lock.DefaultUnlockTimeout)
 	defer ackCancel()
+	if dryRunEnabled() {
+		// 延迟队列的 Peek 只列出**已经到点**的元素，未到点的看不到；
+		// 因此这里的预演只能回答"现在可见性如何"，不能保证真跑一定成功。
+		plan := plannedAction{Action: actionAck, Target: skillDQID, ItemID: skillDQItemID,
+			Owner: skillDQOwner, Note: "would remove this item from the queue for good"}
+		items, perr := q.Peek(ctx)
+		if perr != nil {
+			return emit(skillResult{LockID: skillDQID, ItemID: skillDQItemID}, perr)
+		}
+		plan.Note = "real run would FAIL: item is not visible now (already acked, claimed by someone else, " +
+			"never pushed, or still inside its delay window)"
+		for _, it := range items {
+			if it.ID == skillDQItemID {
+				plan.Note = "real run would succeed: item is visible and will be deleted"
+				break
+			}
+		}
+		return printPlan(skillResult{LockID: skillDQID, ItemID: skillDQItemID, OwnerID: skillDQOwner}, plan)
+	}
 	// DelayedItem 的 owner 带 "dq-owner:" 前缀，Claim 返回的就是它，
 	// 调用方原样带回即可；这里不再加工，避免两侧前缀不一致。
 	if err := q.AckByOwner(ackCtx, skillDQItemID, skillDQOwner); err != nil {

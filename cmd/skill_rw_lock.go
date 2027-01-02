@@ -80,6 +80,46 @@ Examples:
 		defer cancel()
 		owner := ownerOrDefault(skillRWOwner)
 
+		if dryRunEnabled() {
+			// 读写锁的持有者分散在 ReadOwners（多个）与 OwnerId（写者）里，
+			// 预演只读一次快照，把"我这一边现在能不能成功"如实报出来。
+			view, perr := inspected(ctx, lock, skillRWID, owner)
+			if perr != nil {
+				return emit(skillResult{LockID: skillRWID, OwnerID: owner}, perr)
+			}
+			action, note := actionAcquire, "real run would acquire the lock if it is free"
+			switch {
+			case skillRWUpgrade:
+				action, note = actionWrite, "would upgrade from shared to exclusive (blocked while other readers exist)"
+			case skillRWDowngrade:
+				action, note = actionWrite, "would downgrade from exclusive to shared (always succeeds for the holder)"
+			case skillRWRelease:
+				action, note = actionRelease, "would release this mode's hold"
+			}
+			if view.Status == "held" {
+				switch {
+				case skillRWMode == rwModeWrite || skillRWUpgrade:
+					if view.OwnerID != "" && view.OwnerID != owner {
+						note = "real run would be BUSY: the write lock is held by " + view.OwnerID
+					}
+				case view.LockCount > 0 && len(view.Waiters) > 0:
+					// 读锁有写意图排队时，新读者会被让位（ErrNotYourTurn）。
+					note = "real run may be BLOCKED: a writer is queued ahead of new readers"
+				}
+			} else {
+				switch {
+				case skillRWRelease:
+					note = "real run would FAIL: nothing is held right now"
+				case skillRWUpgrade || skillRWDowngrade:
+					note = "real run would FAIL: upgrade/dowgrade needs the lock already held by you"
+				}
+			}
+			return printPlan(skillResult{LockID: skillRWID, OwnerID: owner, Mode: skillRWMode,
+				ReadLock: skillRWMode == rwModeRead, FencingToken: view.FencingToken,
+				RemainingLease: view.RemainingLease, LockCount: view.LockCount},
+				plannedAction{Action: action, Target: skillRWID, Owner: owner, Note: note})
+		}
+
 		switch {
 		case skillRWUpgrade:
 			if err := lock.TryUpgrade(ctx, owner); err != nil {

@@ -119,6 +119,12 @@ func init() {
 }
 
 func printTable(value any) error {
+	// skills 命令用的是 skillResult（含 doctor 的 findings、observe 的 locks、
+	// proto 的分类）。这些结果的精华在明细，嵌套 JSON 在终端里读不动，
+	// 所以单独渲染成表；其余值仍退回 JSON。
+	if res, ok := value.(skillResult); ok {
+		return writeTable(os.Stdout, res)
+	}
 	// 表格模式保持无额外依赖，适合人工排障；复杂值退回 JSON。
 	if rows, ok := value.([]*storage.LockInformation); ok {
 		fmt.Fprintln(os.Stdout, "LOCK_ID\tOWNER_ID\tVERSION\tCOUNT\tLEASE_EXPIRE")

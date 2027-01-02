@@ -3,12 +3,29 @@ package cmd
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/spf13/cobra"
 	storage_lock "github.com/storage-lock/go-storage-lock"
 	coordination "github.com/storage-lock/go-storage-lock-coordination"
 )
+
+// noteHolders 把已占用的 slot 列进计划说明里，排障时才知道该找谁释放。
+func noteHolders(held []string) string {
+	if len(held) == 0 {
+		return ""
+	}
+	out := "; occupied: "
+	for i, h := range held {
+		if i > 0 {
+			out += ", "
+		}
+		out += h
+	}
+	return out
+}
 
 var (
 	skillElectionID    string
@@ -50,6 +67,40 @@ var skillLeaderElectionCmd = &cobra.Command{
 			if hold < 0 {
 				return emit(skillResult{LockID: skillElectionID}, errors.New("--hold must not be negative"))
 			}
+		}
+
+		// 预演：选主本质就是抢同一把锁，只读读一次现状即可判断真跑会不会当选。
+		// 不预演的话，`--dry-run leader-election` 会真的去抢领导权——
+		// 这比"命令没反应"危险得多：集群里本来没有 leader 时它会凭空造一个。
+		if dryRunEnabled() {
+			owner := skillElectionOwner
+			if owner == "" {
+				owner = "<generated owner>"
+			}
+			lock, lerr := skillLock(skillElectionID, ttl, false)
+			if lerr != nil {
+				return emit(skillResult{LockID: skillElectionID, OwnerID: skillElectionOwner}, lerr)
+			}
+			view, perr := inspected(cmd.Context(), lock, skillElectionID, skillElectionOwner)
+			if perr != nil {
+				return emit(skillResult{LockID: skillElectionID, OwnerID: skillElectionOwner}, perr)
+			}
+			plan := plannedAction{Action: actionAcquire, Target: skillElectionID, Owner: owner}
+			switch {
+			case view.Status == "held" && skillElectionOwner != "" && view.OwnerID == skillElectionOwner:
+				plan.Note = "real run would report leader: this owner already holds leadership (fencing token " +
+					fmt.Sprint(uint64(view.FencingToken)) + ")"
+			case view.Status == "held":
+				plan.Note = "real run would report follower: leadership is held by " + orDash(view.OwnerID) +
+					"; pass --hold to wait for the seat to free up"
+			default:
+				plan.Note = "real run would win the election and become leader for " + ttl.String()
+			}
+			if hold > 0 {
+				plan.Note += "; --hold=" + hold.String() + " would keep the seat for that long"
+			}
+			return printPlan(skillResult{LockID: skillElectionID, OwnerID: skillElectionOwner,
+				FencingToken: view.FencingToken, RemainingLease: view.RemainingLease}, plan)
 		}
 
 		ctx, cancel := skillContext(cmd)
@@ -147,6 +198,52 @@ var skillSemaphoreCmd = &cobra.Command{
 			return emit(skillResult{LockID: skillSemaphoreID}, err)
 		}
 
+		// 预演：逐个 slot 只读 Inspect，算出还有几个空位、真跑会落在哪个 slot。
+		// slot 命名与 Semaphore.slotID 保持一致（namespace/permit/<i>），
+		// 否则预演报的 slot 与真跑拿到的会不是同一个。
+		if dryRunEnabled() {
+			plan := plannedAction{Action: actionAcquire, Target: skillSemaphoreID, Owner: skillSemaphoreOwner}
+			free := 0
+			firstFree := ""
+			var heldBy []string
+			for i := 0; i < skillSemaphoreCap; i++ {
+				slot := skillSemaphoreID + "/permit/" + strconv.Itoa(i)
+				lock, lerr := skillLock(slot, ttl, false)
+				if lerr != nil {
+					return emit(skillResult{LockID: skillSemaphoreID}, lerr)
+				}
+				view, perr := inspected(cmd.Context(), lock, slot, "")
+				if perr != nil {
+					return emit(skillResult{LockID: skillSemaphoreID}, perr)
+				}
+				if view.Status == "held" {
+					heldBy = append(heldBy, slot+"="+orDash(view.OwnerID))
+					continue
+				}
+				free++
+				if firstFree == "" {
+					firstFree = slot
+				}
+			}
+			capacity := skillSemaphoreCap
+			switch {
+			case free == 0:
+				plan.Note = "real run would return no_permit: all " + strconv.Itoa(capacity) +
+					" slots are taken" + noteHolders(heldBy)
+			default:
+				plan.Note = "real run would take " + firstFree + " (" + strconv.Itoa(free) + " of " +
+					strconv.Itoa(capacity) + " slots free)" + noteHolders(heldBy)
+			}
+			if hold > 0 {
+				plan.Note += "; --hold=" + hold.String() + " would keep the permit for that long"
+			}
+			// 预演也把 slot_id 报出去：调用方可以提前记下"真跑会落在哪个 slot"。
+			slotID := firstFree
+
+			return printPlan(skillResult{LockID: skillSemaphoreID, OwnerID: skillSemaphoreOwner,
+				SlotID: slotID, Capacity: capacity, Total: capacity, Free: free}, plan)
+		}
+
 		ctx, cancel := skillContext(cmd)
 		defer cancel()
 
@@ -214,6 +311,25 @@ var skillSemaphoreReleaseCmd = &cobra.Command{
 		lock, err := skillLock(skillSemRelSlot, storage_lock.DefaultLeaseExpireAfter, false)
 		if err != nil {
 			return emit(skillResult{LockID: skillSemRelSlot, OwnerID: skillSemRelOwner}, err)
+		}
+		if dryRunEnabled() {
+			// 只读预演：slot 现在归谁、还在不在。
+			view, perr := inspected(cmd.Context(), lock, skillSemRelSlot, skillSemRelOwner)
+			if perr != nil {
+				return emit(skillResult{LockID: skillSemRelSlot, OwnerID: skillSemRelOwner}, perr)
+			}
+			plan := plannedAction{Action: actionRelease, Target: skillSemRelSlot, Owner: skillSemRelOwner,
+				Note: "would return this permit to the semaphore"}
+			switch {
+			case view.Status != "held":
+				plan.Note = "real run would be a idempotent no-op: permit already released"
+			case view.OwnerID != skillSemRelOwner:
+				plan.Note = "real run would FAIL: slot is held by " + view.OwnerID + ", not by --owner"
+			default:
+				plan.Note = "real run would succeed: --owner matches the permit holder"
+			}
+			return printPlan(skillResult{LockID: skillSemRelSlot, OwnerID: skillSemRelOwner,
+				SlotID: skillSemRelSlot, FencingToken: view.FencingToken}, plan)
 		}
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(cmd.Context()), storage_lock.DefaultUnlockTimeout)
 		defer cancel()

@@ -50,6 +50,39 @@ Examples:
 		ctx, cancel := skillContext(cmd)
 		defer cancel()
 
+		if dryRunEnabled() && (skillCounterReset || cmd.Flags().Changed("set") ||
+			cmd.Flags().Changed("add") || skillCounterCAS != "") {
+			// 读当前值（Get 在记录不存在时返回 ErrLockNotFound，那对调用方就是 0），
+			// 再把计划值算出来——计数器的预演必须带上"改前/改后"两个数才有意义。
+			var current int64
+			if v, gerr := counter.Get(ctx); gerr == nil {
+				current = v
+			}
+			action, next := actionWrite, current
+			note := "would update the counter"
+			switch {
+			case skillCounterReset:
+				action, next, note = actionWrite, 0, "would reset the counter to 0"
+			case skillCounterCAS != "":
+				expect, n, perr := parseCAS(skillCounterCAS)
+				if perr != nil {
+					return emit(skillResult{LockID: skillCounterID}, perr)
+				}
+				next = n
+				note = "real run would succeed: current value is " + itoa(expect)
+				if current != expect {
+					note = "real run would MISS: current value is " + itoa(current) + ", not " + itoa(expect)
+				}
+			case cmd.Flags().Changed("set"):
+				next, note = skillCounterSet, "would overwrite the counter unconditionally"
+			case cmd.Flags().Changed("add"):
+				next = current + skillCounterAdd
+				note = "would add " + itoa(skillCounterAdd) + " atomically"
+			}
+			return printPlan(skillResult{LockID: skillCounterID, Value: current, SetValue: &next},
+				plannedAction{Action: action, Target: skillCounterID, Note: note})
+		}
+
 		switch {
 		case skillCounterReset:
 			if err := counter.Reset(ctx); err != nil {
