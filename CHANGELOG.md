@@ -1,8 +1,20 @@
 # Changelog
 
-## 未发布
+## v0.3.3
+_发布日期：2027-01-02_
 
 ### 新增
+
+- **`skills` 组统一 `--dry-run`**：15 组、20 个破坏性子命令都能"先看后果再动手"。
+  预演与真跑走同一套分支，只在最后写操作前停；只读接口（`Inspect`/`Peek`/
+  `Counter.Get`/令牌桶读值）直接回答"真跑会不会成功 / 失败（点名持有者）/ 幂等空操作"。
+  `status` 固定 `planned`，与所有真跑状态词不重名；刻意不输出 `swept`/`healthy`/
+  `mutual_exclusion_safe` 等判定字段。两处只读快照答不了的（`once` 的"已完成 vs 从未执行"、
+  `queue --claim` 的插队）在 note 里明说。详见 `docs/guides/2027-01-02-skills-dry-run-and-table.md`。
+- **`--output=table`**：`skills` 全部子命令加表格渲染，首行恒为结论
+  （`DRY-RUN status=…` / `OK` / `ERROR <原因>`），明细块按结果类型分行。
+- **`skills proto`**：一条字段回答"此刻动手安不安全"（`mutual_exclusion_safe`），
+  详见 `docs/guides/2027-01-02-skills-proto.md`。
 
 - **`skills doctor`**：只读锁体检。把"哪里不对"固化成机器可读结论：僵尸持有者
   （`stale_holder`，error）、最后时刻租约（`lease_starved`）、排队过久的等待者
