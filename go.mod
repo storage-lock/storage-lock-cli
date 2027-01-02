@@ -16,15 +16,15 @@ require (
 	github.com/storage-lock/go-mongodb-storage v0.1.0
 	github.com/storage-lock/go-mysql-storage v0.1.0
 	github.com/storage-lock/go-postgresql-storage v0.1.0
-	github.com/storage-lock/go-redis-storage v0.1.0
-	github.com/storage-lock/go-remote-storage v0.2.2
+	github.com/storage-lock/go-redis-storage v0.2.1
+	github.com/storage-lock/go-remote-storage v0.2.7
 	github.com/storage-lock/go-sqlite3-storage v0.2.0
 	github.com/storage-lock/go-sqlserver-storage v0.1.0
 	github.com/storage-lock/go-storage v0.2.3
 	github.com/storage-lock/go-storage-lock v0.4.5
-	github.com/storage-lock/go-storage-lock-coordination v0.3.0
+	github.com/storage-lock/go-storage-lock-coordination v0.3.3
 	github.com/storage-lock/go-tidb-storage v0.1.0
-	modernc.org/sqlite v1.63.0
+	modernc.org/sqlite v1.64.0
 )
 
 require go.yaml.in/yaml/v3 v3.0.5 // indirect
@@ -53,7 +53,6 @@ require (
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
 	github.com/spf13/pflag v1.0.5 // indirect
 	github.com/storage-lock/go-events v0.0.5 // indirect
-	github.com/storage-lock/go-leveldb-storage v0.1.1 // indirect
 	github.com/storage-lock/go-ntp-time-provider v0.0.3 // indirect
 	github.com/storage-lock/go-sql-based-storage v0.0.2 // indirect
 	github.com/storage-lock/go-storage-events v0.0.8 // indirect

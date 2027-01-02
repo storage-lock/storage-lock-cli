@@ -26,6 +26,8 @@ _发布日期：2027-01-02_
 
 ### 依赖
 
+- **`go-remote-storage` v0.2.2 → v0.2.7**、**`go-storage-lock-coordination` v0.3.0 → v0.3.3**：
+  带上对象存储族条件删除 TOCTOU、入站限流、可过期许可续租、CAS 重试尊重 ctx、版本耗尽不回绕。
 - 升级到 `go-storage` v0.2.3 / `go-storage-lock` v0.4.5：拿到墓碑保留排队登记与 `Extra`、
   `Renew` 版本冲突重试上限、`Inspect` 深拷贝、清理路径按 `CapabilityAtomicDelete` 分流
   四个修复。**升级前 `skills sweep` 在不支持条件删除的后端（如 sqlite3、S3 族）会直接
